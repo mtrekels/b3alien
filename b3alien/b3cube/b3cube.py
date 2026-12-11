@@ -971,56 +971,96 @@ def filter_multiple_occ(df_sparse):
 
     return df_cumulative_occ
 
-def calculate_rate(df_cumulative):
+def calculate_rate(df_cumulative, time_col="time", cumulative_col="cumulative_species"):
     """
-        Calculate the rate of establishment from the cumulative distribution.
+        Calculate the annual rate of establishment from a cumulative number of species.
+
+        The cumulative number at the end of each year is compared with the end of
+        the previous year. Every year between the first and the last year is
+        returned: years without a record in ``df_cumulative`` (e.g. years without
+        new introductions in a checklist) get a rate of 0. This gives the
+        consecutive annual series that the Solow-Costello model requires.
 
         Parameters
         ----------
         df_cumulative : pandas.DataFrame
-            Datagrame containing the cumulative distribution.
+            Dataframe with a date column and a cumulative number of species, e.g.
+            the second output of ``cumulative_species``, or a checklist table with
+            the year of introduction and the cumulative number of species.
+        time_col : str, optional
+            Name of the date column. Default is 'time'.
+        cumulative_col : str, optional
+            Name of the column with the cumulative number of species.
+            Default is 'cumulative_species'.
 
         Returns
         -------
-        s1 : pandas.Series
-            Series of the time axis.
-        s2 : pandas.Series
-            Series of the rate of establishment.
+        years : list of int
+            Consecutive years, from the second year in the data to the last
+            (the first year is the reference for the first difference).
+        rates : list of float
+            Number of new species in each year.
+
+        Examples
+        --------
+        A checklist table with the cumulative number of introduced species per
+        year of introduction (only years with new introductions):
+
+        >>> years, rates = calculate_rate(table, time_col="introDate", cumulative_col="cumn")
     """
-    # --- Processing GBIF data (Monthly) to get an approximate annual rate ---
-    df_cumulative["time"] = pd.to_datetime(df_cumulative["time"])
-    df_cumulative_rate = df_cumulative.sort_values(by="time").copy()
+    missing = [c for c in (time_col, cumulative_col) if c not in df_cumulative.columns]
+    if missing:
+        raise KeyError(
+            f"Column(s) {missing} not found in the dataframe (columns: {list(df_cumulative.columns)}). "
+            "Pass the names of the date and cumulative columns with time_col= and cumulative_col=."
+        )
 
-    # Group data by year and calculate the total species difference for each year
-    annual_data = df_cumulative_rate.groupby(df_cumulative_rate['time'].dt.year).agg(
-        cumulative_species=('cumulative_species', 'last'),  # Get the last cumulative species value for the year
-        first_time=('time', 'first')  # Get the first timestamp for the year
-    )
+    data = pd.DataFrame({
+        "time": pd.to_datetime(df_cumulative[time_col]).to_numpy(),
+        "cumulative": pd.to_numeric(df_cumulative[cumulative_col]).to_numpy(),
+    }).dropna().sort_values("time")
+    if data.empty:
+        return [], []
 
-    # Calculate annual rate using the grouped data
-    annual_rate_gbif = []
-    annual_time_gbif = []
+    # Cumulative number at the end of each year, for every year in the range:
+    # a year without records keeps the cumulative number of the year before.
+    annual = data.groupby(data["time"].dt.year)["cumulative"].last()
+    all_years = range(int(annual.index.min()), int(annual.index.max()) + 1)
+    annual = annual.reindex(all_years).ffill()
 
-    for i in range(1, len(annual_data)):
-        current_year_data = annual_data.iloc[i]
-        previous_year_data = annual_data.iloc[i - 1]
+    rates = annual.diff().iloc[1:]
+    return [int(year) for year in rates.index], [float(rate) for rate in rates.to_numpy()]
 
-        # Both cumulative values are taken at the end of their year, so the
-        # elapsed time is the number of years between them (> 1 if years are missing).
-        species_diff = current_year_data['cumulative_species'] - previous_year_data['cumulative_species']
-        time_diff_years = current_year_data.name - previous_year_data.name
 
-        annual_rate = species_diff / time_diff_years
-        annual_rate_gbif.append(annual_rate)
-        annual_time_gbif.append(current_year_data.name)  # Year is the index after groupby
+def fill_missing_years(years, rates, fill_value=0):
+    """
+        Complete an annual series so that it contains every year between the first
+        and the last year. The Solow-Costello model needs consecutive years.
 
-    annual_time_gbif = [int(year) for year in annual_time_gbif]
+        Parameters
+        ----------
+        years : array-like of int
+            Years of the series (may contain gaps, any order).
+        rates : array-like of float
+            Number of new species in each of these years.
+        fill_value : float, optional
+            Value for the added years. Default is 0 (no new species).
 
-    # Convert the lists to Pandas Series for easier plotting
-    annual_rate_gbif_series = pd.Series(annual_rate_gbif)
-    annual_time_gbif_series = pd.Series(annual_time_gbif)
-
-    return annual_time_gbif, annual_rate_gbif
+        Returns
+        -------
+        years : list of int
+            Consecutive years.
+        rates : list of float
+            Rates, with ``fill_value`` for the added years.
+    """
+    series = pd.Series(list(rates), index=[int(y) for y in years], dtype=float)
+    if series.index.duplicated().any():
+        raise ValueError("The years contain duplicates.")
+    if series.empty:
+        return [], []
+    series = series.sort_index()
+    series = series.reindex(range(series.index.min(), series.index.max() + 1), fill_value=fill_value)
+    return [int(y) for y in series.index], [float(r) for r in series.to_numpy()]
 
 
 def get_survey_effort(cube, dateFormat='%Y-%m', calc_type='total'):

@@ -206,6 +206,14 @@ From there, we can calculate the rate:
 time, rate = b3cube.calculate_rate(d_c)
 ```
 
+`calculate_rate` returns every year between the first and the last year, with a rate of 0 for years without new species: the Solow-Costello model below needs consecutive years. It also works on a checklist table with the year of introduction and the cumulative number of species, for example:
+
+```python
+time, rate = b3cube.calculate_rate(in_species, time_col="introDate", cumulative_col="cumn")
+```
+
+If you build a table of years and rates yourself, `b3cube.fill_missing_years(years, rates)` adds the missing years with 0 new species. The simulation functions raise an error when years are missing.
+
 For applying the strategy defined by the GBF, is it usefull to calculate the rate of introduction for different time windows. Therefore, a filtering function was developed to determine for which time interval the calculation needs to be done. In the rest of this exemplar notebook, we use the time frame 1970 - 2022. 
 
 

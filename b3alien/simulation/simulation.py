@@ -8,6 +8,38 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from tqdm import tqdm
 import warnings
 
+def _check_consecutive_years(annual_time, annual_rate):
+    """
+    The Solow-Costello model treats the values as consecutive years: it does not
+    use the years themselves. Raise an error when years are missing, instead of
+    silently fitting a compressed time axis.
+    """
+    years = pd.Series(annual_time)
+    if pd.api.types.is_datetime64_any_dtype(years):
+        years = years.dt.year
+    years = pd.to_numeric(years, errors="coerce").to_numpy(dtype=float)
+    if len(years) != len(pd.Series(annual_rate)):
+        raise ValueError(
+            f"annual_time ({len(years)} values) and annual_rate ({len(pd.Series(annual_rate))} values) "
+            "must have the same length."
+        )
+    if len(years) < 2:
+        return
+    if np.isnan(years).any():
+        raise ValueError("annual_time contains values that are not years.")
+    steps = np.diff(years)
+    if not np.all(steps == 1):
+        expected = np.arange(years.min(), years.max() + 1)
+        missing = sorted(set(expected.astype(int)) - set(years.astype(int)))
+        shown = ", ".join(str(y) for y in missing[:10]) + (", ..." if len(missing) > 10 else "")
+        raise ValueError(
+            "The Solow-Costello model needs one value per year for consecutive, increasing years. "
+            + (f"Missing years: {shown}. " if missing else "The years are not in increasing order. ")
+            + "Use b3cube.calculate_rate (which returns every year) or "
+            "b3cube.fill_missing_years(years, rates) to add the missing years with 0 new species."
+        )
+
+
 def count_m(t, params):
     """Calculates the mean, mu, from Solow and Costello (2004)."""
     m0 = params[0]
@@ -108,6 +140,7 @@ def simulate_solow_costello(annual_time_gbif, annual_rate_gbif, vis=False):
         val1: numpy.Series
             Parameters of the fitting.
     """
+    _check_consecutive_years(annual_time_gbif, annual_rate_gbif)
 
     #  global num_discov;  #  No need for global, pass as argument
     num_discov = pd.Series(annual_rate_gbif).T   # Load and transpose
@@ -160,6 +193,7 @@ def simulate_solow_costello_scipy(annual_time_gbif, annual_rate_gbif, vis=False)
         val1: numpy.Series
             Parameters of the fitting.
     """
+    _check_consecutive_years(annual_time_gbif, annual_rate_gbif)
 
     #  global num_discov;  #  No need for global, pass as argument
     num_discov = pd.Series(annual_rate_gbif).T   #  Load and transpose
@@ -233,6 +267,7 @@ def get_bootstrap_errors(annual_time, annual_rate, iterations=100):
     C1_std: 
         standard error of the C1 values across bootstrap samples
     """
+    _check_consecutive_years(annual_time, annual_rate)
     all_vec1 = []
     all_C1 = []
     
@@ -315,6 +350,7 @@ def run_bootstrap_analysis(time_list, rate_list, n_iterations=200):
         A DataFrame containing the mean annual rates, cumulative values, and confidence intervals.
     
     """
+    _check_consecutive_years(time_list, rate_list)
     param_samples = []
     cumulative_samples = []
 
@@ -393,6 +429,7 @@ def parallel_bootstrap_solow_costello(annual_time_gbif, annual_rate_gbif, n_iter
         dict
             A dictionary containing bootstrap results and confidence intervals.
     """
+    _check_consecutive_years(annual_time_gbif, annual_rate_gbif)
     time_list = list(annual_time_gbif)
     rate_list = list(annual_rate_gbif)
     n_cores = max(1, multiprocessing.cpu_count() - 1)

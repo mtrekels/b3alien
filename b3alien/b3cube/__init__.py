@@ -15,6 +15,7 @@ from .b3cube import filter_multiple_cells
 from .b3cube import filter_multiple_occ
 from .b3cube import aggregate_count_per_cell
 from .b3cube import filter_time_window
+from .b3cube import fill_missing_years
 from .b3cube import find_correlations
 from .b3cube import plot_grid
 from .b3cube import grid_geodataframe
@@ -30,6 +31,7 @@ __all__ = [
     "get_survey_effort",
     "aggregate_count_per_cell",
     "filter_time_window",
+    "fill_missing_years",
     "find_correlations",
     "plot_grid",
     "grid_geodataframe",
